@@ -493,6 +493,7 @@ body { padding-bottom:0; }
 .cdab-help-body{padding:14px;border-top:1px solid #E2E8F0;line-height:1.65;overflow-wrap:anywhere;font-size:.96rem;color:#1E293B}
 .cdab-help-body h2{font-size:1.15rem;color:#1A3A6B;line-height:1.3;margin:4px 0 16px}.cdab-help-body h3{font-size:1rem;color:#1A3A6B;margin:16px 0 8px}.cdab-help-body p{margin:0 0 1em;text-align:left}
 .cdab-help-body ol{padding-left:24px;margin:0 0 14px}.cdab-help-body li{padding:4px 0}.cdab-help-body a{color:#2563A8;text-decoration:underline;text-underline-offset:2px}.cdab-help-body a:focus-visible,label[data-clinical-help]:focus-visible{outline:2px solid #2563A8;outline-offset:3px}.cdab-help-refs{display:flex;flex-wrap:wrap;gap:10px}.cdab-help-refs a{min-width:32px;display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+#cdabHelpIndex{touch-action:pan-x pinch-zoom;user-select:none;-webkit-user-select:none}
 #cdabHelpBack,#cdabRefBack{margin:12px 0 4px;min-height:44px}
 #cdabHelpBack:not([hidden]),#cdabRefBack:not([hidden]){display:block;width:max-content;max-width:100%;margin:1em 0 4px auto;align-self:flex-end;text-align:center;}#referencesDetails li:target{outline:2px solid #93C5FD}.cdab-ref-target{background:#DBEAFE;border-radius:6px;outline:2px solid #93C5FD;scroll-margin-top:55px}
 #cdabHelpDialog{box-sizing:border-box;width:min(90vw,480px);max-height:82dvh;overflow:auto;border:1px solid #CBD5E1;border-radius:14px;padding:18px;background:#fff;color:#1E293B;box-shadow:0 12px 35px #0003;font-family:Arial,Helvetica,sans-serif;line-height:1.55}#cdabHelpDialog::backdrop{background:rgba(15,23,42,.35)}#cdabHelpDialog h2{font-size:1.1rem;color:#1A3A6B;margin:0;line-height:1.3}#cdabHelpDialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}#cdabHelpDialog p{margin:12px 0 18px}#cdabHelpClose{background:transparent;color:#475569;padding:0;width:44px;min-width:44px;font-size:1.4rem}#cdabHelpMore{display:block;margin-left:auto}
@@ -3559,8 +3560,15 @@ body { padding-bottom:0; }
         resultScrollSequence += 1;
       }
 
+      function isPositionableField(field) {
+        return !!field && !field.disabled && !field.readOnly &&
+          (EDITABLE_FIELDS.some(function (name) { return DOM.form[name] === field; }) ||
+            field.matches('#paliccPanel input,#paliccPanel select,#globalPanel input,#globalPanel select')) &&
+          field.getClientRects().length > 0 && !field.closest('[hidden]');
+      }
+
       function scheduleFieldPosition(field, preferred, focusAnchor = field) {
-        if (!fieldPositioningReady || !field || !(EDITABLE_FIELDS.some(function (name) { return DOM.form[name] === field; }) || field.matches('#paliccPanel input,#paliccPanel select,#globalPanel input,#globalPanel select'))) return;
+        if (!fieldPositioningReady || !isPositionableField(field)) return;
         if (preferred) {
           manualScrollSinceFocus = false;
           resultScrollSequence += 1;
@@ -3571,7 +3579,7 @@ body { padding-bottom:0; }
           positioningFrame = null;
           const request = pendingFieldPosition;
           pendingFieldPosition = null;
-          if (manualScrollSinceFocus || !request || document.activeElement !== request.focusAnchor || request.field.disabled || request.field.readOnly) return;
+          if (manualScrollSinceFocus || !request || document.activeElement !== request.focusAnchor || !isPositionableField(request.field)) return;
           const section = request.field.closest('details');
           if (section && !section.open) return;
           if (typeof request.field.getClientRects === 'function' && !request.field.getClientRects().length) return;
@@ -3580,18 +3588,17 @@ body { padding-bottom:0; }
           const offset = viewport ? viewport.offsetTop : 0;
           if (!Number.isFinite(height) || height <= 0) return;
           const rect = request.field.getBoundingClientRect();
-          const visible = rect.top >= offset + 12 && rect.bottom <= offset + height - 12;
           const center=rect.top+rect.height/2;
           const preferredArea=Math.abs(center-offset-height*0.65)<=4;
           if(fieldScrollFrame!==null){cancelAnimationFrame(fieldScrollFrame);fieldScrollFrame=null;}
-          if (visible && (!request.preferred || preferredArea)) return;
+          if (preferredArea) return;
           const start=window.scrollY;
           const target=Math.max(0,Math.min(document.scrollingElement.scrollHeight-window.innerHeight,start+center-offset-height*0.65));
           if(Math.abs(target-start)<1)return;
           if(preferredScrollBehavior()==='auto'){window.scrollTo(0,target);return;}
           const begun=performance.now();
           function step(now){
-            if(manualScrollSinceFocus||document.activeElement!==request.focusAnchor||!request.field.getClientRects().length){fieldScrollFrame=null;return;}
+            if(manualScrollSinceFocus||document.activeElement!==request.focusAnchor||!isPositionableField(request.field)){fieldScrollFrame=null;return;}
             const progress=Math.min(1,(now-begun)/850);
             window.scrollTo(0,start+(target-start)*(1-Math.pow(1-progress,3)));
             fieldScrollFrame=progress<1?requestAnimationFrame(step):null;
@@ -5714,6 +5721,13 @@ body { padding-bottom:0; }
         const restoredPreviousInputs = restoreUsefulState();
         if (!restoredPreviousInputs) { checkPreexistingData(); renderPalicc(); }
         resizeOutput();
+        // Um novo toque no campo já ativo deve recentrá-lo, mesmo sem novo evento focus.
+        document.addEventListener('click', function (event) {
+          const field = event.target.closest('input:not([readonly])');
+          if (field && document.activeElement === field && isPositionableField(field)) {
+            scheduleFieldPosition(field, true);
+          }
+        });
         window.addEventListener('touchmove', cancelAutomaticFieldPosition, {passive:true});
         window.addEventListener('wheel', cancelAutomaticFieldPosition, {passive:true});
         window.addEventListener('keydown', function (event) {
@@ -5904,6 +5918,75 @@ body { padding-bottom:0; }
 'use strict';
 const $=id=>document.getElementById(id), data=JSON.parse($('cdab-clinical-help-data').textContent), cat=JSON.parse($('android-i18n-catalog').textContent);
 const {topics,groups,fields}=data, help=$('clinicalHelp'), index=$('cdabHelpIndex'), article=$('cdabHelpArticle'), dialog=$('cdabHelpDialog'), refs=$('referencesDetails');
+// Navegação sequencial por toque mantido, restrita ao índice da Ajuda.
+(() => {
+  const threshold=12, interval=120;
+  let gesture=null, timer=null, suppressClick=false;
+  const active=()=>help.open&&!index.hidden&&!dialog.open&&index.isConnected&&!document.hidden;
+  const rows=()=>Array.from(index.querySelectorAll('ol > li'));
+  function stopTimer(){if(timer!==null){clearInterval(timer);timer=null;}}
+  function finish(){
+    const g=gesture;gesture=null;stopTimer();
+    if(g&&index.hasPointerCapture(g.id))index.releasePointerCapture(g.id);
+  }
+  function step(){
+    const g=gesture;
+    if(!g||!active()||!g.items[g.position]?.isConnected){finish();return;}
+    const next=Math.max(0,Math.min(g.items.length-1,g.position+g.direction));
+    g.position=next;
+    const target=next===0?index:g.items[next];
+    const limit=Math.max(0,document.scrollingElement.scrollHeight-window.innerHeight);
+    const top=Math.max(0,Math.min(limit,window.scrollY+target.getBoundingClientRect().top));
+    window.scrollTo({top,left:0,behavior:'instant'});
+    g.atLimit=next===0||next===g.items.length-1||(g.direction>0&&top>=limit-1);
+    if(g.atLimit)stopTimer();
+  }
+  function begin(direction){
+    stopTimer();
+    if(gesture.atLimit){
+      const first=gesture.items.findIndex(row=>row.getBoundingClientRect().bottom>1);
+      gesture.position=first<0?gesture.items.length-1:first;
+    }
+    gesture.direction=direction;step();
+    if(gesture&&!gesture.atLimit)timer=setInterval(step,interval);
+  }
+  index.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch'){if(!gesture)suppressClick=false;return;}
+    if(gesture||!e.isPrimary){finish();return;}
+    if(!active())return;
+    suppressClick=false;
+    gesture={id:e.pointerId,x:e.clientX,y:e.clientY,direction:0,position:0,items:null};
+  });
+  index.addEventListener('pointermove',e=>{
+    const g=gesture;if(!g||g.id!==e.pointerId)return;
+    if(!active()){finish();return;}
+    const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    if(Math.abs(dy)<threshold||Math.abs(dy)<=Math.abs(dx))return;
+    const direction=dy<0?-1:1;
+    g.x=e.clientX;g.y=e.clientY;
+    if(!g.direction){
+      g.items=rows();if(!g.items.length){finish();return;}
+      const firstVisible=g.items.findIndex(row=>row.getBoundingClientRect().bottom>1);
+      g.position=firstVisible<0?g.items.length-1:firstVisible;
+      suppressClick=true;index.setPointerCapture(e.pointerId);
+      begin(direction);
+    }else if(g.direction!==direction)begin(direction);
+    if(e.cancelable)e.preventDefault();
+  });
+  // O primeiro toque simples após qualquer arrasto inicia um gesto novo.
+  index.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;}},true);
+  const end=e=>{if(gesture&&gesture.id===e.pointerId)finish();};
+  window.addEventListener('pointerup',end,true);
+  window.addEventListener('pointercancel',end,true);
+  index.addEventListener('lostpointercapture',e=>{if(e.target===index)end(e);});
+  document.addEventListener('pointerdown',e=>{if(gesture&&e.pointerType==='touch'&&e.pointerId!==gesture.id)finish();},true);
+  window.addEventListener('blur',finish);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finish();});
+  new MutationObserver(()=>{if(gesture)finish();}).observe(index,{childList:true,attributes:true,attributeFilter:['hidden']});
+  const visibilityObserver=new MutationObserver(()=>{if(!active())finish();});
+  visibilityObserver.observe(help,{attributes:true,attributeFilter:['open']});
+  visibilityObserver.observe(dialog,{attributes:true,attributeFilter:['open']});
+})();
 const tr=k=>window.CDABI18n.prefer(k,document.documentElement.lang==='en-US'?(data.english[k]||cat['pt-BR'][k]):(window.CDABI18n.lookup(k)||cat['pt-BR'][k]));
 const ui=k=>tr('cdab_help_ui_'+k), title=k=>tr(topics[k].title);
 let current=null, origin=null, popup=null, refOrigin=null, priorRef=null;
@@ -5921,6 +6004,10 @@ function openReference(n,a){const target=$('cdab-ref-'+n);if(!target)return;prio
 function refBack(){if(!refOrigin)return;const r=refOrigin;refOrigin=null;priorRef?.classList.remove('cdab-ref-target');priorRef=null;$('cdabRefBack').hidden=true;refs.querySelector('.reference-content').append($('cdabRefBack'));refs.open=r.wasOpen;openTopic(r.topic,r.origin);requestAnimationFrame(()=>window.scrollTo({top:r.y,behavior:'instant'}));}
 function showPopup(k,el){popup={k,from:source(el)};renderPopup();if(!dialog.open)dialog.showModal();}
 function renderPopup(){if(!popup)return;$('cdabPopupTitle').textContent=title(popup.k);$('cdabPopupText').textContent=tr(topics[popup.k].paragraphs[0]);}
+window.CDABCloseHelpForBack=function(){
+  if(refOrigin){const r=refOrigin;refOrigin=null;priorRef?.classList.remove('cdab-ref-target');priorRef=null;$('cdabRefBack').hidden=true;refs.querySelector('.reference-content').append($('cdabRefBack'));refs.open=r.wasOpen;}
+  showIndex(false);help.open=false;
+};
 $('cdabHelpBack').addEventListener('click',returnHelp);$('cdabRefBack').addEventListener('click',refBack);
 $('cdabHelpSummary').addEventListener('click',()=>{if(!help.open)showIndex(false);});
 $('cdabHelpClose').addEventListener('click',()=>dialog.close());dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
@@ -5978,6 +6065,146 @@ function refresh(){for(const {select,text} of items){const value=select.selected
 window.CDABRefreshSelectDisplay=refresh;
 const observer=new MutationObserver(refresh);for(const {select} of items)observer.observe(select,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['selected']});
 document.querySelector('form').addEventListener('change',refresh);document.querySelector('form').addEventListener('reset',()=>queueMicrotask(refresh));refresh();})();
+</script>
+<script id="cdab-android-back-navigation">
+/* Histórico de navegação da mesma página; não contém valores clínicos. */
+(() => {
+  'use strict';
+  const form = document.getElementById('acidBaseForm');
+  const help = document.getElementById('clinicalHelp');
+  const dialog = document.getElementById('cdabHelpDialog');
+  const refBack = document.getElementById('cdabRefBack');
+  const cards = [...document.querySelectorAll('details')].filter(e => e !== help);
+  const tabs = [...document.querySelectorAll('.oxygenation-tabs [role=tab]')];
+  const key = 'cdabInternalBack';
+  let current = null, item = null, timer = null, scrollTimer = null, restoring = false, busy = false, ready = false;
+  const session = String(Date.now()) + ':' + Math.random().toString(36).slice(2);
+  const editable = e => e instanceof HTMLElement && e.matches('input:not([readonly]):not([disabled]),select:not([disabled]),textarea:not([readonly]):not([disabled])') && form.contains(e);
+  const visible = e => !!(e && e.getClientRects().length && !e.closest('[hidden]'));
+  const overlays = () => ({help:help.open || !refBack.hidden, popup:dialog.open});
+  const overlayCount = o => Number(o.help) + Number(o.popup);
+  const selected = () => tabs.find(e => e.getAttribute('aria-selected') === 'true')?.id || tabs[0].id;
+  function route() {
+    return {cards:cards.map(e => e.open), tab:selected(), item, y:window.scrollY, overlay:overlays()};
+  }
+  const signature = r => JSON.stringify([r.cards,r.tab,r.item]);
+  const sameOverlay = (a,b) => a.help===b.help && a.popup===b.popup;
+  function write(r, depth, push) {
+    const state = {session, depth, route:r};
+    const other = history.state && typeof history.state === 'object' ? history.state : {};
+    try { history[push ? 'pushState' : 'replaceState']({...other,[key]:state},''); }
+    catch (_) { return false; }
+    current = state;
+    return true;
+  }
+  function saveScroll() {
+    if (!current || restoring || busy || overlayCount(current.route.overlay)) return;
+    if (signature(route()) !== signature(current.route) || Math.abs(current.route.y-window.scrollY)<1) return;
+    write({...current.route,y:window.scrollY},current.depth,false);
+  }
+  function sync() {
+    timer = null;
+    if (!ready || restoring || busy || !current) return;
+    const next = route(), previous = current.route;
+    const a = overlayCount(previous.overlay), b = overlayCount(next.overlay);
+    if (b < a) {
+      // Closing by the existing close control consumes the same history entry.
+      busy = true;
+      history.go(-Math.min(a-b,current.depth));
+      return;
+    }
+    if (b > a) { write({...previous,y:previous.y,overlay:next.overlay},current.depth+1,true); return; }
+    if (b) {
+      // Moving from a contextual popup into full help is one overlay visit.
+      if (!sameOverlay(previous.overlay,next.overlay)) write({...previous,overlay:next.overlay},current.depth,false);
+      return;
+    }
+    if (signature(next)!==signature(previous)) write(next,current.depth+1,true);
+  }
+  function schedule() {
+    if (!ready || restoring || busy || timer!==null) return;
+    timer=setTimeout(sync,0);
+  }
+  function flush() {
+    if (timer!==null) {clearTimeout(timer);timer=null;sync();}
+  }
+  function closeOverlays(target) {
+    if (dialog.open && !target.popup) dialog.close();
+    if (!target.help && (help.open || !refBack.hidden)) window.CDABCloseHelpForBack();
+  }
+  function position(r) {
+    const el = r.item && document.getElementById(r.item);
+    if (editable(el) && visible(el)) {
+      const v=window.visualViewport, rect=el.getBoundingClientRect();
+      const y=window.scrollY+rect.top+rect.height/2-(v?v.offsetTop:0)-(v?v.height:innerHeight)*.65;
+      window.scrollTo({top:Math.max(0,y),behavior:'instant'});
+    } else window.scrollTo({top:r.y,behavior:'instant'});
+  }
+  function restore(state) {
+    restoring=true; busy=false; clearTimeout(timer);timer=null;clearTimeout(scrollTimer);
+    const r=state.route;
+    closeOverlays(r.overlay);
+    if (!overlayCount(r.overlay)) {
+      const active=document.activeElement;
+      if (editable(active) && active.id!==r.item) active.blur();
+      cards.forEach((e,i)=>{if(e.open!==r.cards[i])e.open=r.cards[i];});
+      if(selected()!==r.tab) selectOxygenationSubtab(r.tab);
+      item=r.item;
+      // Do not refocus an editable control: that would reopen Android's IME.
+      position(r);
+    }
+    current=state;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(!overlayCount(r.overlay))position(r);
+      restoring=false;
+    }));
+  }
+  window.addEventListener('popstate',event=>{
+    const state=event.state?.[key];
+    if(state?.session===session) restore(state);
+    else busy=false;
+  });
+  document.addEventListener('pointerdown',()=>{flush();saveScroll();},true);
+  document.addEventListener('keydown',e=>{
+    if(['Tab','Enter','ArrowLeft','ArrowRight','Home','End',' '].includes(e.key)){flush();saveScroll();}
+  },true);
+  document.addEventListener('focusin',e=>{
+    if(restoring || busy || !ready || !editable(e.target) || !visible(e.target) || overlayCount(overlays()))return;
+    item=e.target.id;schedule();
+  });
+  document.addEventListener('click',e=>{
+    if(restoring || busy || !ready)return;
+    const target=e.target.closest('summary,[role=tab],input,select,textarea,.section-interpret,#btnCalcular,.back-top-arrow');
+    if(target && !target.closest('#clinicalHelp,#cdabHelpDialog') && !overlayCount(overlays())) {
+      if(editable(target)) item=target.id;
+      else if(target.matches('[role=tab]'))item=target.id;
+      else if(target.matches('summary'))item=target.id||target.parentElement.id||null;
+      else if(target.matches('.back-top-arrow'))item=null;
+      else if(target.matches('.section-interpret,#btnCalcular'))item=target.closest('#indiceOxigenacaoTab')?selected(): 'resultSection';
+    }
+    schedule();
+  });
+  const observer=new MutationObserver(schedule);
+  [help,dialog,...cards].forEach(e=>observer.observe(e,{attributes:true,attributeFilter:['open']}));
+  observer.observe(refBack,{attributes:true,attributeFilter:['hidden']});
+  tabs.forEach(e=>observer.observe(e,{attributes:true,attributeFilter:['aria-selected']}));
+  window.addEventListener('scroll',()=>{if(restoring||busy||!ready)return;clearTimeout(scrollTimer);scrollTimer=setTimeout(saveScroll,150);},{passive:true});
+  // Native Activity invokes this only after the IME/any native modal is dismissed.
+  // true = consumed; false = no internal history, the Activity may exit.
+  window.CDABHandleAndroidBack=function(){
+    if(restoring||busy)return true;
+    flush();
+    if(busy)return true;
+    if(!current||current.depth===0)return false;
+    busy=true;history.back();return true;
+  };
+  function init(){
+    if(ready)return;
+    item=editable(document.activeElement)?document.activeElement.id:null;
+    ready=write(route(),0,false);
+  }
+  if(document.readyState==='complete')init();else window.addEventListener('load',()=>setTimeout(init,0),{once:true});
+})();
 </script>
 </body>
 </html>
